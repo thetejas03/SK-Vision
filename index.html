@@ -102,9 +102,8 @@ button.sel{border-color:var(--acc);color:var(--acc)}
 #st{margin-top:14px;font-size:15px;color:#9fe9ff;min-height:22px}
 
 /* ===== VR mode (side-by-side stereo for phone-in-headset viewers) ===== */
-body.vr :is(#cam,#env,#gl,#fx,#hands){width:50%}
-body.vr #world,body.vr #hud{right:50%}
-#eyeR{position:fixed;left:50%;right:0;top:0;bottom:0;overflow:hidden;z-index:1;isolation:isolate;display:none;background:#000;pointer-events:none}
+body.vr :is(#cam,#env,#gl,#fx,#hands,#world,#hud){inset:auto;left:var(--vl);top:var(--vt);width:var(--vs);height:var(--vs);border-radius:var(--vr);overflow:hidden}
+#eyeR{position:fixed;left:calc(50% + var(--vl));top:var(--vt);width:var(--vs);height:var(--vs);border-radius:var(--vr);overflow:hidden;z-index:1;isolation:isolate;display:none;background:#000;pointer-events:none}
 body.vr #eyeR{display:block}
 #eyeR *{pointer-events:none!important}
 #eyeR>video,#eyeR>canvas,#eyeR>#worldR{position:absolute;inset:0;width:100%;height:100%}
@@ -151,7 +150,7 @@ body.vr .hudb{min-height:48px;width:52px}
 <h3>Play</h3>
     <div class="row"><button data-act="draw">Air draw</button><button data-act="game">Pop game</button><button data-act="obj">Add 3D object</button><button data-act="stHere">Stocks</button></div>
     <h3>VR headset</h3>
-<div class="row"><button data-act="vrT" id="bVr">VR mode: Off</button><button data-act="ipdDn">Eyes −</button><button data-act="ipdUp">Eyes +</button></div>
+<div class="row"><button data-act="vrT" id="bVr">VR mode: Off</button><button data-act="ipdDn">Eyes −</button><button data-act="ipdUp">Eyes +</button><button data-act="vsDn">View −</button><button data-act="vsUp">View +</button></div>
 <h3>World</h3>
     <div class="row"><button data-act="room" id="bRoom" class="sel">My room</button><button data-act="space" id="bSpace">Space</button></div>
     <h3>PS5 cast</h3>
@@ -199,6 +198,7 @@ let W = innerWidth, H = innerHeight;
 const DPR = Math.min(devicePixelRatio || 1, 2);
 const UP = new THREE.Vector3(0, 1, 0);
 const VR = {on: false, ipd: (() => { try { const s = localStorage.getItem('skv-ipd'); return s === null ? 30 : +s; } catch { return 30; } })(),
+  size: (() => { try { const s = localStorage.getItem('skv-vsize'); return s === null ? .92 : +s; } catch { return .92; } })(), ox: 0, oy: 0,
   el: null, cam: null, env: null, gl: null, fx: null, hands: null, world: null, css: null, scene: null, hud: null, hudR: null, castX: null, ctx: {}, pairs: []};
 
 /* ---------- renderers: CSS3D for screens, WebGL for 3D objects ---------- */
@@ -210,7 +210,11 @@ gl.setPixelRatio(DPR); gl.setClearColor(0x000000, 0);
 glScene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(800, 1600, 900); glScene.add(sun);
 function resize(){
-  W = innerWidth / (VR.on ? 2 : 1); H = innerHeight;
+  if (VR.on){
+    const iw = innerWidth, ih = innerHeight, S = Math.round(Math.min(iw / 2, ih) * VR.size), st = document.documentElement.style;
+    W = S; H = S; VR.ox = Math.round((iw / 2 - S) / 2); VR.oy = Math.round((ih - S) / 2);
+    st.setProperty('--vs', S + 'px'); st.setProperty('--vl', VR.ox + 'px'); st.setProperty('--vt', VR.oy + 'px'); st.setProperty('--vr', Math.round(S * .2) + 'px');
+  } else { W = innerWidth; H = innerHeight; VR.ox = 0; VR.oy = 0; }
   camera.aspect = W / H; camera.updateProjectionMatrix();
   css.setSize(W, H); gl.setSize(W, H, false);
   for (const c of [hc, env, fxc]){ c.width = W * DPR; c.height = H * DPR; }
@@ -724,7 +728,7 @@ const acts = {
   undo: () => strokes.pop(), clearDraw: () => { strokes.length = 0; toast('Drawings cleared'); },
   exitMode: () => setMode('ui'),
   vrT: () => VR.on ? vrOff() : vrOn(),
-  ipdUp: () => setIpd(VR.ipd + 6), ipdDn: () => setIpd(VR.ipd - 6),
+  ipdUp: () => setIpd(VR.ipd + 6), ipdDn: () => setIpd(VR.ipd - 6), vsUp: () => setVsize(VR.size + .04), vsDn: () => setVsize(VR.size - .04),
   menuUp: () => menu.scrollBy({top: -150}), menuDown: () => menu.scrollBy({top: 150}),
   kCast: () => castConnect(kText.trim())
 };
@@ -820,7 +824,7 @@ let palmT = 0, palmPos = null, palmLock = false, fistT = 0;
 let dwellEl = null, dwellT = 0, dwellDone = null;
 const dwellNeed = () => hoverEl && hoverEl.classList.contains('key') ? .38 : hoverEl && hoverEl.classList.contains('app') ? .4 : .55;
 function pick(x, y){
-  const el = document.elementFromPoint(x, y), b = el ? el.closest('[data-act]') : null;
+  const el = document.elementFromPoint(x + VR.ox, y + VR.oy), b = el ? el.closest('[data-act]') : null;
   if (b && mode !== 'ui' && !b.closest('#hud')) return null;   // drawing/game: screens ignore your hand
   return b;
 }
@@ -1118,6 +1122,7 @@ function vrOff(){
   VR.on = false; document.body.classList.remove('vr'); resize();
   $('#bVr').textContent = 'VR mode: Off'; toast('VR off');
 }
+function setVsize(v){ VR.size = Math.max(.5, Math.min(1, +v.toFixed(2))); try { localStorage.setItem('skv-vsize', VR.size); } catch {} resize(); toast('View size ' + Math.round(VR.size * 100) + '%'); }
 function setIpd(v){ VR.ipd = Math.max(0, Math.min(120, v)); try { localStorage.setItem('skv-ipd', VR.ipd); } catch {} toast('Eye spacing ' + VR.ipd + ' (0 = flat, higher = more 3D)'); }
 function vrCopy(){   // canvases drawn once, copied to the right eye
   const c = VR.ctx;
